@@ -20,12 +20,36 @@ import utils.fasta_handlers as fasta_handlers
 class BalancedSampler(Sampler):
     def __init__(self, dataset, majority_rate: float=0.5, seed=None):
 
-        if isinstance(dataset, dict):
-            self.labels = dataset["labels"].tolist() if isinstance(dataset["labels"], torch.Tensor) else dataset["labels"]
-        elif isinstance(dataset, Dataset):
-            self.labels = [dataset[i]['labels'].item() for i in range(len(dataset))]
+        # `isinstance(dataset, Dataset)` checks `torch.utils.data.Dataset`,
+        # but a HuggingFace `datasets.arrow_dataset.Dataset` does NOT
+        # inherit from it (they're unrelated classes). The else-branch
+        # below previously expected `torch.Tensor` from
+        # `dataset["labels"]`, but `datasets >= 4` returns a
+        # `datasets.arrow_dataset.Column` instead — `.tolist()` is never
+        # called and `self.labels` ends up as a sequence of 0-d Tensor
+        # objects. The defaultdict then buckets each tensor by `id()`
+        # (every label its own key) and the int-key check
+        # `0 in label_to_indices` fails even when the dataset has both
+        # classes. Normalise once, here, and let downstream code see
+        # plain Python ints.
+        if isinstance(dataset, list):
+            raw = dataset
+        elif isinstance(dataset, dict) or hasattr(dataset, '__getitem__'):
+            try:
+                raw = dataset["labels"]
+            except (KeyError, TypeError):
+                raw = [dataset[i]['labels'] for i in range(len(dataset))]
         else:
-            self.labels = dataset["labels"].tolist() if isinstance(dataset["labels"], torch.Tensor) else dataset["labels"]
+            raw = dataset
+
+        if isinstance(raw, torch.Tensor):
+            self.labels = raw.tolist()
+        elif hasattr(raw, 'tolist'):
+            # numpy array, pandas Series, datasets.arrow_dataset.Column, …
+            self.labels = list(raw.tolist())
+        else:
+            # Per-row tensors → Python ints
+            self.labels = [int(x.item()) if hasattr(x, 'item') else int(x) for x in raw]
         self.majority_rate = majority_rate
         self.seed = seed
         
