@@ -488,7 +488,10 @@ class DNABERTModelClass:
         # Results processing
         probabilities = inference_results["probability"]
         predictions = inference_results["prediction"]
-        true_labels = test_dataset["labels"].numpy()
+        # datasets >=4 returns a `datasets.arrow_dataset.Column` from
+        # `dataset["labels"]`, not a torch.Tensor; .numpy() is gone.
+        # Pull the column to a list and convert via numpy.
+        true_labels = np.asarray(list(test_dataset["labels"]))
 
         # Save the results
         os.makedirs(os.path.dirname(self.result_path), exist_ok=True)
@@ -750,7 +753,10 @@ class DNABERTEpiModelClass(DNABERTModelClass):
         # Results processing
         probabilities = inference_results["probability"]
         predictions = inference_results["prediction"]
-        true_labels = test_dataset["labels"].numpy()
+        # datasets >=4 returns a `datasets.arrow_dataset.Column` from
+        # `dataset["labels"]`, not a torch.Tensor; .numpy() is gone.
+        # Pull the column to a list and convert via numpy.
+        true_labels = np.asarray(list(test_dataset["labels"]))
 
         # Save the results
         os.makedirs(os.path.dirname(self.result_path), exist_ok=True)

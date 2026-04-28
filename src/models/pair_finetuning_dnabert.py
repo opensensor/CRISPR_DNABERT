@@ -214,7 +214,7 @@ class PrepareDatasetClass:
             dna_seqs.append("-" + rna_seq)
             # Generate off-target pairs with random mutations
             for mismatch_count in range(1, 7):
-                for _ in range((n_samples/n_sgrna)//6):
+                for _ in range(int((n_samples / n_sgrna) // 6)):
                     # Generate random DNA sequence with specified number of mismatches
                     rna_list = list(rna_seq)
                     dna_list = rna_list.copy()
@@ -240,21 +240,33 @@ class PrepareDatasetClass:
         return {"rna_seq": rna_seqs, "dna_seq": dna_seqs}
 
     def load_sequence_data(self, if_test=None) -> Dataset:
+        # Two upstream bugs fixed here:
+        #   1. data_loader.load_dataset_information returns the dataset
+        #      dict with key "sgrna" (lowercase, see data_loader.py:168),
+        #      not "sgRNA". The previous `dataset_dict["sgRNA"]` lookup
+        #      was a hard KeyError on the first dataset.
+        #   2. `sgrna_seqs[dataset_name].extend(...)` treats the lists
+        #      `sgrna_seqs = []` and `dna_seqs = []` as if they were dicts
+        #      keyed by dataset name. That's a TypeError as soon as the
+        #      first iteration runs. The intent is clearly to accumulate
+        #      across all datasets — direct list extend matches that.
         dataset_names = [
             "Lazzarotto_2020_CHANGE_seq", "Lazzarotto_2020_GUIDE_seq", "SchmidBurgk_2020_TTISS",
             "Chen_2017_GUIDE_seq", "Listgarten_2018_GUIDE_seq", "Tsai_2015_GUIDE_seq_1", "Tsai_2015_GUIDE_seq_2"
         ]
-        dna_seqs = []
-        sgrna_seqs = []
+        dna_seqs: list[str] = []
+        sgrna_seqs: list[str] = []
         for dataset_name in dataset_names:
             self.config["dataset_name"]["dataset_current"] = dataset_name
             DataLoaderClass = data_loader.DataLoaderClass(self.config)
             dataset_dict = DataLoaderClass.load_dataset()
-            sgrna_list = dataset_dict["sgRNA"]
+            sgrna_list = dataset_dict["sgrna"]
             # Generate random sequence inputs
-            generated_data = self.generate_random_sequence_input(sgrna_list, n_samples=len(dataset_dict["rna_seq"])//10)
-            sgrna_seqs[dataset_name].extend(generated_data["rna_seq"])
-            dna_seqs[dataset_name].extend(generated_data["dna_seq"])
+            generated_data = self.generate_random_sequence_input(
+                sgrna_list, n_samples=len(dataset_dict["rna_seq"]) // 10
+            )
+            sgrna_seqs.extend(generated_data["rna_seq"])
+            dna_seqs.extend(generated_data["dna_seq"])
         dataset = self.process(sgrna_seqs, dna_seqs)
         if if_test:
             dataset = dataset.select(range(200000))
@@ -409,7 +421,8 @@ class DNABERTModelClass:
             args=training_args,
             train_dataset=train_datasets,
             compute_metrics=compute_metrics,
-            tokenizer=self.tokenizer,
+            # transformers >=5: kwarg renamed tokenizer → processing_class
+            processing_class=self.tokenizer,
             callbacks=[loss_callback],  # Add the loss callback here
         )
     
